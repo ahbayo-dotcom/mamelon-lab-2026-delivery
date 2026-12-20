@@ -234,6 +234,20 @@
       outline: none;
     }
 
+    .courier-select {
+      width: 100%;
+      font-family: 'Tajawal', sans-serif;
+      font-size: 17px;
+      font-weight: 700;
+      padding: 12px 10px;
+      border-radius: 12px;
+      border: 2px solid var(--line);
+      background: var(--bg);
+      color: var(--navy);
+      outline: none;
+    }
+    .courier-select:focus { border-color: var(--gold); }
+
     .pin-input:focus {
       border-color: var(--gold);
     }
@@ -807,6 +821,9 @@
 
     <div class="screen show" id="loginScreen">
       <div class="card">
+        <label class="field-label">اسم المندوب</label>
+        <select id="courierSelect" class="courier-select"><option value="">… جاري تحميل الأسماء</option></select>
+        <div style="height:12px"></div>
         <label class="field-label">رقم الـ PIN</label>
         <input id="pinInput" class="pin-input" type="password" inputmode="numeric" maxlength="4" placeholder="••••">
         <div style="height:10px"></div>
@@ -949,13 +966,18 @@
     const CASES_URL = `${SUPABASE_URL}/rest/v1/cases`;
     const DELIVERIES_URL = `${SUPABASE_URL}/rest/v1/deliveries`;
     const RETURNS_URL = `${SUPABASE_URL}/rest/v1/returns`;
-    const DELEGATES_URL = `${SUPABASE_URL}/rest/v1/delegate_directory`;
+    // 🔐 م0 (20 ديسمبر 2026): الدخول = اسم من قائمة بلا رموز + تحقق من الرمز **داخل القاعدة**
+    // (`verify_employee_pin` — نفس دالة mamelon-erp، تقفل الحساب 15 دقيقة بعد 5 محاولات خاطئة).
+    // ⛔ لا تُعِد قراءة `delegate_directory?pin_code=eq.` — كانت تكشف رموز كل المندوبين لأي أحد.
+    const COURIERS_URL = `${SUPABASE_URL}/rest/v1/employees_login_list?role=eq.${encodeURIComponent('مندوب')}&is_active=eq.true&select=emp_id,name&order=name`;
+    const VERIFY_PIN_URL = `${SUPABASE_URL}/rest/v1/rpc/verify_employee_pin`;
+    const LAST_COURIER_KEY = 'mamelon_delegate_last_emp';
     const BUG_REPORTS_URL = `${SUPABASE_URL}/rest/v1/bug_reports`;
     const headers = { "apikey": SUPABASE_ANON_KEY, "Authorization": `Bearer ${SUPABASE_ANON_KEY}`, "Content-Type": "application/json" };
 
     // ‼️ يُرفَع يدوياً مع كل نشر — لا خطوة بناء تولّده. المندوب يقرأه على شاشة
     // الدخول فيتأكد أن التحديث وصله فعلاً ولم يخدمه الـWebView من الكاش.
-    const APP_VERSION = '1.2.3';
+    const APP_VERSION = '1.3.0';
 
     // كل قراءات الحالة الحيّة تمر من هنا بـ cache:'no-store'. السبب: WebView قد يطبّق
     // كاش heuristic على استجابات GET لو ما بعت السيرفر ترويسة Cache-Control صريحة،
@@ -1036,6 +1058,7 @@
     const loginScreen = document.getElementById('loginScreen');
     const homeScreen = document.getElementById('homeScreen');
     const pinInput = document.getElementById('pinInput');
+    const courierSelect = document.getElementById('courierSelect');
     const loginBtn = document.getElementById('loginBtn');
     const loginBtnText = document.getElementById('loginBtnText');
     const loginError = document.getElementById('loginError');
@@ -1254,25 +1277,45 @@
     window.addEventListener('pagehide', () => { stopAnyScanner(); });
 
     // ===== تسجيل الدخول =====
+    async function loadCourierList() {
+      try {
+        const res = await getJson(COURIERS_URL);
+        if (!res.ok) throw new Error(res.status);
+        const rows = await res.json();
+        const last = localStorage.getItem(LAST_COURIER_KEY) || '';
+        courierSelect.innerHTML = '<option value="">— اختر اسمك —</option>' +
+          rows.map(r => `<option value="${escapeHtml(String(r.emp_id))}"${String(r.emp_id) === last ? ' selected' : ''}>${escapeHtml(r.name)}</option>`).join('');
+      } catch (err) {
+        courierSelect.innerHTML = '<option value="">⚠️ تعذّر تحميل الأسماء — تحقق من الاتصال</option>';
+      }
+    }
+
     async function login() {
+      const empId = courierSelect.value;
       const pin = pinInput.value.trim();
+      if (!empId) { showLoginError("اختر اسمك من القائمة"); return; }
       if (pin.length < 4) { showLoginError("اكتب PIN من 4 أرقام"); return; }
       loginBtn.disabled = true;
       loginBtnText.innerHTML = '<span class="spinner"></span>';
+      const fail = (msg) => { showLoginError(msg); loginBtn.disabled = false; loginBtnText.textContent = 'دخول'; };
       try {
-        const res = await getJson(`${DELEGATES_URL}?pin_code=eq.${encodeURIComponent(pin)}&select=emp_id,name`);
-        const rows = await res.json();
-        if (!rows || rows.length === 0) {
-          showLoginError("رقم PIN مش صح");
-          loginBtn.disabled = false; loginBtnText.textContent = 'دخول';
-          return;
-        }
-        currentUser = rows[0];
+        const res = await fetch(VERIFY_PIN_URL, {
+          method: 'POST', headers, cache: 'no-store',
+          body: JSON.stringify({ p_emp_id: Number(empId), p_pin: pin })
+        });
+        if (!res.ok) { fail("مشكلة في الخادم، جرب تاني"); return; }
+        const r = (await res.json())[0];
+        if (!r) { fail("الاسم غير موجود — حدّث الصفحة"); return; }
+        if (r.locked) { fail("محاولات خاطئة كثيرة — الدخول موقوف 15 دقيقة"); return; }
+        if (!r.ok) { fail("رقم PIN مش صح"); return; }
+        if (r.emp_role !== 'مندوب' || r.is_active === false) { fail("هذا الحساب ليس مندوباً نشطاً"); return; }
+        currentUser = { emp_id: Number(empId), name: r.emp_name };
         localStorage.setItem('mamelon_delegate_user', JSON.stringify(currentUser));
+        localStorage.setItem(LAST_COURIER_KEY, empId);
+        pinInput.value = '';
         enterHome();
       } catch (err) {
-        showLoginError("مشكلة في الاتصال، جرب تاني");
-        loginBtn.disabled = false; loginBtnText.textContent = 'دخول';
+        fail("مشكلة في الاتصال، جرب تاني");
       }
     }
     function showLoginError(msg) { loginError.textContent = "⚠️ " + msg; loginError.classList.add('show'); }
@@ -2156,7 +2199,7 @@
     batchRecipientInput.addEventListener('input', checkBatchConfirmEnabled);
     batchConfirmBtn.addEventListener('click', confirmBatchDelivery);
 
-    if (currentUser) { enterHome(); }
+    if (currentUser) { enterHome(); } else { loadCourierList(); }
   </script>
 </body>
 
