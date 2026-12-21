@@ -18,8 +18,8 @@
 ## `returns`
 إدراج فقط. `case_number`, `delegate_name`, `reason` (اختياري).
 
-## `delegate_directory`
-**قراءة فقط** — `view` مخصَّص للمصادقة، يُطابَق رمز PIN المُدخَل معه مباشرة عند تسجيل الدخول.
+## `employees_login_list`
+**قراءة فقط** — أسماء المندوبين لقائمة الدخول (بلا رموز)؛ الرمز يُتحقَّق منه عبر `rpc/verify_employee_pin`. العرض القديم `delegate_directory` حُذف 21 ديسمبر 2026.
 
 ## ⚠️ سياسات RLS
 هذا التطبيق يعتمد كلياً على سياسات RLS المضبوطة من طرف `mamelon-erp` (لا سياسات خاصة به). أي تغيير في RLS لجداول `cases`/`deliveries`/`returns` من `mamelon-erp` يؤثر مباشرة على قدرة هذا التطبيق على القراءة/الكتابة — راجع `mamelon-erp/docs/03_DATABASE.md` قبل تشخيص أي عطل "الحفظ يفشل بصمت".

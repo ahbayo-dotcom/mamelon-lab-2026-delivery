@@ -20,8 +20,8 @@
   - `cases` (قراءة/تعديل `status`, `current_holder`, `picked_up_at`)
   - `deliveries` (إدراج عند التسليم)
   - `returns` (إدراج عند الإرجاع)
-  - `delegate_directory` (view للمصادقة برمز PIN — قراءة فقط)
-- **المصادقة:** رمز PIN من 4 أرقام يُطابَق مباشرة مع `delegate_directory`، محفوظ في `localStorage` باسم `mamelon_delegate_user` — نفس نمط الحماية على مستوى الواجهة المستخدم في `mamelon-erp` (لا Supabase Auth حقيقي).
+  - `delegate_directory` (view للمصادقة برمز PIN — قراءة فقط) *(تغيّر: منذ 1.3.0 الدخول عبر `employees_login_list` + `verify_employee_pin`، والعرض حُذف 21 ديسمبر 2026)*
+- **المصادقة:** رمز PIN من 4 أرقام يُطابَق مباشرة مع `delegate_directory`، محفوظ في `localStorage` باسم `mamelon_delegate_user` — نفس نمط الحماية على مستوى الواجهة المستخدم في `mamelon-erp` (لا Supabase Auth حقيقي). *(تغيّر: منذ 1.3.0 الدخول عبر `employees_login_list` + `verify_employee_pin`، والعرض حُذف 21 ديسمبر 2026)*
 - **الباركود:** مكتبة `html5-qrcode` (CDN عبر `unpkg.com`) لمسح كاميرا الهاتف.
 - **إشعارات:** بوت تليجرام يرسل رسالة عند كل تسليم/إرجاع.
 
